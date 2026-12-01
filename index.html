@@ -19,8 +19,8 @@
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
-.band{padding-block:20px 28px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));max-width:1400px;margin:0 auto}
-header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:20px}
+.band{padding-block:16px 20px;padding-left:max(2vw,16px,env(safe-area-inset-left,0px));padding-right:max(2vw,16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:14px}
 h1{font:500 clamp(28px,4vw,40px)/1.05 "Inter Tight",sans-serif;letter-spacing:-.02em;margin:0}
 .sub{color:var(--mute);margin-top:6px}
 .counts{display:flex;flex-wrap:wrap;gap:8px}
@@ -95,7 +95,7 @@ dialog::backdrop{background:rgb(10 6 14/.72);backdrop-filter:blur(3px)}
 .tabs button{border:0;background:none;color:var(--mute);font:600 14px Inter,sans-serif;padding:8px 16px;border-radius:999px;cursor:pointer;min-height:36px}
 .tabs button[aria-pressed=true]{background:var(--tile2);color:var(--ink)}
 .right{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
-.scene{position:relative;width:100%;aspect-ratio:480/288;overflow:hidden;border-radius:16px;background:#1d1522;border:1px solid var(--line);margin-bottom:12px}
+.scene{position:relative;width:min(100%,calc((100dvh - 140px) * 768 / 288));margin-inline:auto;aspect-ratio:768/288;overflow:hidden;border-radius:16px;background:#1d1522;border:1px solid var(--line);margin-bottom:12px}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 .world div,.world canvas{position:absolute}
 .sp{background-image:url(assets/kenney-roguelike-indoor.png);background-repeat:no-repeat;image-rendering:pixelated}
@@ -143,6 +143,17 @@ dialog::backdrop{background:rgb(10 6 14/.72);backdrop-filter:blur(3px)}
 .walk .bd{animation:bob .3s steps(2) infinite}
 @keyframes leg{50%{transform:translateY(-2px)}}
 @keyframes bob{50%{transform:translateY(-1px)}}
+/* running (office/door at double speed): quicker stride, higher knees, pumping arms, lean into the run */
+.run .sc{rotate:7deg}
+.run.left .sc{rotate:-7deg}
+.run .l1{animation:stride .2s steps(2) infinite}
+.run .l2{animation:stride .2s steps(2) infinite .1s}
+.run .a1{animation:pump .2s steps(2) infinite .1s}
+.run .a2{animation:pump .2s steps(2) infinite}
+.run .bd{animation:bounce .2s steps(2) infinite}
+@keyframes stride{50%{transform:translateY(-3px) scaleY(.75)}}
+@keyframes pump{50%{transform:translateY(-3px)}}
+@keyframes bounce{50%{transform:translateY(-2px)}}
 .type .a1{animation:tap .22s steps(2) infinite}
 .type .a2{animation:tap .22s steps(2) infinite .11s}
 @keyframes tap{50%{transform:translateY(-2px)}}

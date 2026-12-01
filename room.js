@@ -2,15 +2,16 @@
 // Driven by the same agent list as the grid view: Room.init(el, {face, open}); Room.sync(list).
 // Furniture: Kenney "Roguelike Indoor" pack (CC0), assets/kenney-roguelike-indoor.png, 16px tiles, 1px margin.
 window.Room = (() => {
-  const W = 480, H = 288, SPEED = 48;
+  const W = 768, H = 288, SPEED = 48, FAST = 96, G = 8, GW = W / G, GH = H / G;
+  const L = 592; // pantry's left edge, right of the last desk column
   const DOOR = { x: 144, y: 304, ay: 262, key: "door" };
-  const CORRIDORS = [144, 312];
   const SHIRTS = ["#e9785b", "#4fa3e0", "#58c08a", "#f0b545", "#e66f9a", "#5cc6c6", "#8b8fe8"];
   const SUB_SHIRT = "#b493ff";
   const T = { desk: [[4, 4], [7, 4]], subDesk: [6, 3], chair: [1, 4], plantA: [16, 0], plantB: [17, 0] };
 
   let scene, world, face, open, petName, first = true;
   const chars = new Map(), pods = [], spots = [];
+  const blocked = new Uint8Array(GW * GH); // 8px walk grid: 1 = furniture/wall under a character's feet
 
   const djb = s => [...String(s)].reduce((h, c) => (h * 33 + c.charCodeAt(0)) >>> 0, 5381);
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -34,26 +35,36 @@ window.Room = (() => {
     for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) tile([c + i, r + j], x + i * 16, y + j * 16, z);
   }
 
+  // mark a furniture footprint (padded by half a body width) as not walkable
+  function solid(x, y, w, h) {
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+      const cx = gx * G + 4, cy = gy * G + 4;
+      if (cx > x - 4 && cx < x + w + 4 && cy > y - 2 && cy < y + h + 2) blocked[gy * GW + gx] = 1;
+    }
+  }
+
   function build() {
-    el("floor", 8, 40, 464, 232, 0);
-    el("carpet", 14, 46, 290, 222, 1);
+    el("floor", 8, 40, W - 16, 232, 0);
+    el("carpet", 14, 46, 578, 222, 1);
     el("wall", 0, 0, W, 40, 2);
     el("base", 0, 36, W, 4, 3);
-    for (const x of [40, 196, 360]) {
+    solid(0, 0, W, 40); solid(0, 0, 8, H); solid(W - 8, 0, 8, H); solid(0, 270, 128, 18); solid(160, 270, W - 160, 18);
+    for (const x of [40, 196, 352, 508, 660]) {
       const w = el("win", x, 7, 60, 22, 3);
       for (let i = 0; i < 2; i++) {
         const c = el("cloud", 0, 4 + i * 7, 14 + i * 4, 5, null, w);
         c.style.animationDelay = `${-i * 17 - x / 9}s`;
       }
     }
-    scene._clock = el("clock", 294, 10, 30, 13, 3);
+    scene._clock = el("clock", 582, 10, 30, 13, 3);
     el("side", 0, 0, 8, H, 4); el("side", W - 8, 0, 8, H, 4);
-    el("wallb", 0, 272, 128, 16, 400); el("wallb", 160, 272, 320, 16, 400);
+    el("wallb", 0, 272, 128, 16, 400); el("wallb", 160, 272, W - 160, 16, 400);
     el("mat", 128, 262, 32, 10, 1);
 
-    // two columns x three rows of pods: [sub][sub][ MAIN ][sub][sub]
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) {
+    // four columns x three rows of pods: [sub][sub][ MAIN ][sub][sub]
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
       const x0 = 24 + c * 144, top = 64 + r * 72, zDesk = 100 + top + 16;
+      solid(x0, top - 9, 96, 25); // chairs + desks
       const pod = { id: null, x0, top, ay: top - 12, subs: [] };
       pod.main = { x: x0 + 48, y: top + 4, ay: top - 12, key: `pod${r}${c}`, seat: true };
       tile(T.chair, x0 + 40, top - 9, 100 + top);
@@ -69,21 +80,22 @@ window.Room = (() => {
       pods.push(pod);
     }
 
-    // lounge
-    for (const y of [48, 140, 236]) tile(y === 140 ? T.plantB : T.plantA, 306, y, 100 + y + 16);
-    block(4, 12, 3, 1, 344, 40, 100 + 56);        // kitchen counter = coffee bar
-    el("cup", 372, 41, 5, 5, 100 + 57);
-    block(23, 11, 2, 2, 344, 94, 100 + 126);      // orange sofa
-    block(23, 15, 2, 2, 392, 94, 100 + 126);      // green sofa
-    block(16, 15, 3, 1, 344, 228, 2);             // runner rug
-    block(3, 0, 2, 1, 368, 176, 100 + 192);       // oval coffee table
-    tile([2, 2], 350, 176, 100 + 190); tile([3, 2], 402, 176, 100 + 190);
-    block(23, 8, 2, 2, 420, 208, 100 + 240);      // piano
-    tile(T.plantB, 452, 44, 100 + 60); tile(T.plantA, 452, 160, 100 + 176); tile(T.plantB, 452, 252, 100 + 268);
-    const S = (x, y, o = {}) => spots.push({ x, y, ay: o.ay ?? y, sit: o.sit, z: o.z, key: `l${spots.length}`, by: null });
-    for (const x of [352, 368, 400, 416]) S(x, 116, { sit: 1, ay: 140, z: 100 + 130 });
-    S(358, 192, { sit: 1, ay: 214, z: 100 + 195 }); S(410, 192, { sit: 1, ay: 214, z: 100 + 195 });
-    S(356, 66); S(380, 66); S(404, 66); S(436, 256); S(334, 150); S(440, 140); S(336, 250); S(384, 258);
+    // lounge (pantry), right of the office
+    for (const y of [48, 140, 236]) { tile(y === 140 ? T.plantB : T.plantA, L + 2, y, 100 + y + 16); solid(L + 2, y, 16, 16); }
+    block(4, 12, 3, 1, L + 40, 40, 100 + 56);        // kitchen counter = coffee bar
+    el("cup", L + 68, 41, 5, 5, 100 + 57);
+    block(23, 11, 2, 2, L + 40, 94, 100 + 126);      // orange sofa
+    block(23, 15, 2, 2, L + 88, 94, 100 + 126);      // green sofa
+    block(16, 15, 3, 1, L + 40, 228, 2);             // runner rug (walkable)
+    block(3, 0, 2, 1, L + 64, 176, 100 + 192);       // oval coffee table
+    tile([2, 2], L + 46, 176, 100 + 190); tile([3, 2], L + 98, 176, 100 + 190);
+    block(23, 8, 2, 2, L + 116, 208, 100 + 240);     // piano
+    for (const [x, y] of [[L + 148, 44], [L + 148, 160], [L + 148, 252]]) { tile(y === 160 ? T.plantA : T.plantB, x, y, 100 + y + 16); solid(x, y, 16, 16); }
+    solid(L + 40, 40, 48, 16); solid(L + 40, 94, 80, 32); solid(L + 46, 176, 68, 16); solid(L + 116, 208, 32, 32);
+    const S = (x, y, o = {}) => spots.push({ x: L + x, y, ay: o.ay ?? y, sit: o.sit, z: o.z, key: `l${spots.length}`, by: null });
+    for (const x of [48, 64, 96, 112]) S(x, 116, { sit: 1, ay: 140, z: 100 + 130 });
+    S(54, 192, { sit: 1, ay: 214, z: 100 + 195 }); S(106, 192, { sit: 1, ay: 214, z: 100 + 195 });
+    S(52, 66); S(76, 66); S(100, 66); S(132, 256); S(30, 150); S(136, 140); S(32, 250); S(80, 258);
   }
 
   // ---- characters -------------------------------------------------------
@@ -120,25 +132,56 @@ window.Room = (() => {
     const m = getComputedStyle(c.e).transform;
     if (m && m !== "none") { const v = m.match(/-?[\d.]+/g).map(Number); c.x = v[4] + 8; c.y = v[5] + 24; }
   }
+  // BFS on the walk grid from a's approach point to b's, then straighten with line-of-sight checks
+  const cell = (x, y) => Math.min(GH - 1, Math.max(0, Math.floor(y / G))) * GW + Math.min(GW - 1, Math.max(0, Math.floor(x / G)));
+  const clear = (p, q) => {
+    const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y));
+    for (let i = 1; i < n; i++) if (blocked[cell(p.x + (q.x - p.x) * i / n, p.y + (q.y - p.y) * i / n)]) return false;
+    return true;
+  };
+  function path(p, q) {
+    const s = cell(p.x, p.y), t = cell(q.x, q.y), prev = new Int32Array(GW * GH).fill(-1);
+    prev[s] = s;
+    for (let queue = [s], i = 0; i < queue.length && prev[t] < 0; i++) {
+      const u = queue[i], ux = u % GW, uy = (u / GW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const x = ux + dx, y = uy + dy, v = y * GW + x;
+        if (x < 0 || y < 0 || x >= GW || y >= GH || prev[v] >= 0) continue;
+        // a start inside furniture may walk out of it; nothing else may walk in or cut a corner
+        if (v !== t && blocked[v] && !blocked[u]) continue;
+        if (dx && dy && (blocked[uy * GW + x] || blocked[y * GW + ux]) && !blocked[u]) continue;
+        prev[v] = u; queue.push(v);
+      }
+    }
+    if (prev[t] < 0) return [q]; // unreachable: walk straight rather than freeze
+    const pts = [q];
+    for (let v = prev[t]; v !== s; v = prev[v]) pts.unshift({ x: (v % GW) * G + 4, y: ((v / GW) | 0) * G + 4 });
+    pts.unshift(p);
+    const out = [];
+    for (let i = 0; i < pts.length - 1;) {
+      let j = pts.length - 1;
+      while (j > i + 1 && !clear(pts[i], pts[j])) j--;
+      out.push(pts[j]); i = j;
+    }
+    return out;
+  }
   function route(a, b) {
-    const zone = p => (p.x > 312 ? "L" : "W");
-    if (zone(a) === "L" && zone(b) === "L") return [{ x: b.x, y: b.ay }, { x: b.x, y: b.y }];
-    const cx = CORRIDORS.reduce((best, k) => (Math.abs(a.x - k) + Math.abs(b.x - k) < Math.abs(a.x - best) + Math.abs(b.x - best) ? k : best));
-    const pts = [{ x: a.x, y: a.ay ?? a.y }];
-    if ((a.ay ?? a.y) !== b.ay) pts.push({ x: cx, y: a.ay ?? a.y }, { x: cx, y: b.ay });
-    pts.push({ x: b.x, y: b.ay }, { x: b.x, y: b.y });
-    return pts;
+    const start = { x: a.x, y: a.ay ?? a.y };
+    return [start, ...path(start, { x: b.x, y: b.ay }), { x: b.x, y: b.y }];
   }
   function step(c) {
     clearTimeout(c.t);
     const p = c.q.shift();
-    if (!p) { c.e.classList.remove("walk"); c.at = c.goal.key; zOf(c); look(c); c.onArrive?.(); return; }
+    if (!p) { c.e.classList.remove("walk", "run"); c.at = c.goal.key; zOf(c); look(c); c.onArrive?.(); return; }
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (d < 0.5) return step(c);
     c.e.classList.add("walk");
     c.e.classList.toggle("left", p.x < c.x - 0.5);
     c.e.style.zIndex = 100 + Math.round(Math.max(c.y, p.y));
-    const ms = (d / SPEED) * 1000;
+    // stroll at normal pace inside the pantry, hurry everywhere else (office, door)
+    const run = !(c.x >= L && p.x >= L);
+    c.e.classList.toggle("run", run);
+    const ms = (d / (run ? FAST : SPEED)) * 1000;
     c.x = p.x; c.y = p.y; place(c, ms);
     c.t = setTimeout(() => step(c), ms);
   }
@@ -162,23 +205,45 @@ window.Room = (() => {
     s.by = id;
     return s;
   }
+  function stroll(c) {
+    for (let i = 0; i < 30; i++) {
+      const x = rnd(L + 8, W - 16), y = rnd(56, 260);
+      if (!blocked[cell(x, y)]) return { x: Math.round(x), y: Math.round(y), ay: Math.round(y), key: `walk-${c.id}-${Date.now()}` };
+    }
+    return freeSpot(c.id);
+  }
   function wander(c) {
     clearTimeout(c.wander);
     c.wander = setTimeout(() => {
       if (c.mode !== "lounge" || !c.at) return;
-      const s = freeSpot(c.id);
+      // mostly stroll to a random open floor cell in the pantry, sometimes take a seat or a spot at the bar
+      const s = Math.random() < 0.65 ? stroll(c) : freeSpot(c.id);
       if (s === c.goal) return wander(c); // drew the spot it already stands on
       go(c, s, () => wander(c));
-    }, rnd(7000, 15000));
+    }, c.goal?.sit ? rnd(6000, 12000) : rnd(1500, 4500));
   }
-  function leave(c) {
-    if (c.mode === "leave") return;
-    c.mode = "leave";
+  function free(c) {
     if (c.pod && !c.sub) { c.pod.id = null; c.pod.plate.textContent = ""; c.pod.mon.classList.remove("on"); }
     if (c.seat) { c.seat.by = null; c.seat.lap?.classList.remove("on"); }
     c.pod = c.seat = null;
+  }
+  // a finished subagent relaxes in the pantry while its parent is still around; no free spot -> it goes home
+  function rest(c) {
+    if (c.mode === "lounge" || c.mode === "leave") return;
+    if (!spots.some(s => !s.by)) return leave(c);
+    c.mode = "lounge";
+    free(c);
+    bubble(c, "✓ Xong", "done"); c.e.classList.add("cheer");
+    c.byeT = setTimeout(() => { c.e.classList.remove("cheer"); go(c, freeSpot(c.id), () => wander(c)); }, 1400);
+  }
+  function leave(c) {
+    if (c.mode === "leave") return;
+    const working = c.mode === "desk";
+    c.mode = "leave";
+    free(c);
+    clearTimeout(c.byeT);
     const bye = () => { c.e.classList.remove("cheer"); go(c, DOOR, () => { c.e.remove(); chars.delete(c.id); }); };
-    if (c.sub && c.at) { bubble(c, "✓ Xong", "done"); c.e.classList.add("cheer"); c.byeT = setTimeout(bye, 1400); }
+    if (c.sub && c.at && working) { bubble(c, "✓ Xong", "done"); c.e.classList.add("cheer"); c.byeT = setTimeout(bye, 1400); }
     else bye();
   }
   const ICON = { Read: "📖", Edit: "✏️", MultiEdit: "✏️", Write: "📝", NotebookEdit: "📓", Bash: "⚙️", Grep: "🔍", Glob: "🔍",
@@ -241,7 +306,7 @@ window.Room = (() => {
         seen.add(id);
         let s = chars.get(id);
         if (!s) s = create(id, x.id || x.name, true, a.id);
-        if (s.mode === "leave") { clearTimeout(s.byeT); s.mode = null; }
+        if (s.mode !== "desk") { clearTimeout(s.byeT); s.e.classList.remove("cheer"); s.mode = null; }
         s.data = x;
         s.e.querySelector(".nm").textContent = `${petName(x.id || x.name)} · ${x.name}${x.desc ? ": " + x.desc : ""}`;
         if (!s.seat) {
@@ -254,7 +319,7 @@ window.Room = (() => {
         look(s);
       }
     }
-    for (const c of chars.values()) if (!seen.has(c.id)) leave(c);
+    for (const c of chars.values()) if (!seen.has(c.id)) c.sub && seen.has(c.parentId) ? rest(c) : leave(c);
     first = false;
   }
 

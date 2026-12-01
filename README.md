@@ -8,9 +8,10 @@ Chỉ dùng Python 3 có sẵn, không cần cài thêm gì.
 Có 2 chế độ xem (nút ở góc phải):
 
 - **Phòng 2D** (`room.js`): văn phòng pixel nhìn từ trên xuống. Agent vào từ cửa, ngồi bàn gõ phím khi đang làm
-  (bong bóng hiện tool và file), giơ tay ✋ khi cần duyệt, ra khu cà phê/sofa khi rảnh, đi ra cửa khi offline.
-  Subagent (áo tím, nhỏ hơn) ngồi các bàn cạnh agent cha, hiện icon tool, "✓ Xong" rồi đi ra khi kết thúc.
-  Mỗi agent chính có 1 cụm bàn riêng (tối đa 6 cụm), mỗi cụm có 4 chỗ cho subagent.
+  (bong bóng hiện tool và file), giơ tay ✋ khi cần duyệt, khi rảnh thì đi dạo ngẫu nhiên trong pantry (thỉnh thoảng ngồi sofa, đứng quầy cà phê), đi ra cửa khi offline.
+  Subagent (áo tím, nhỏ hơn) ngồi các bàn cạnh agent cha, hiện icon tool, "✓ Xong" rồi ra pantry nghỉ khi kết thúc;
+  khi agent cha offline (hoặc pantry hết chỗ) thì đi ra cửa. Nhân vật tìm đường vòng qua bàn ghế, sofa, đàn piano.
+  Mỗi agent chính có 1 cụm bàn riêng (tối đa 12 cụm), mỗi cụm có 4 chỗ cho subagent.
 - **Danh sách**: lưới thẻ như cũ.
 
 Nội thất: [Roguelike Indoor pack](https://opengameart.org/content/roguelike-indoor-pack) của Kenney, giấy phép CC0
