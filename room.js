@@ -7,9 +7,9 @@ window.Room = (() => {
   const DOOR = { x: 144, y: 304, ay: 262, key: "door" };
   const SHIRTS = ["#e9785b", "#4fa3e0", "#58c08a", "#f0b545", "#e66f9a", "#5cc6c6", "#8b8fe8"];
   const SUB_SHIRT = "#b493ff";
-  const T = { desk: [[4, 4], [7, 4]], subDesk: [6, 3], chair: [1, 4], plantA: [16, 0], plantB: [17, 0] };
+  const T = { chair: [1, 4], plantA: [16, 0], plantB: [17, 0] };
 
-  let scene, world, face, open, petName, first = true;
+  let scene, world, face, open, petName, fmtTok, first = true, base, shown = "", claims = 0;
   const chars = new Map(), pods = [], spots = [];
   const blocked = new Uint8Array(GW * GH); // 8px walk grid: 1 = furniture/wall under a character's feet
 
@@ -61,21 +61,22 @@ window.Room = (() => {
     el("wallb", 0, 272, 128, 16, 400); el("wallb", 160, 272, W - 160, 16, 400);
     el("mat", 128, 262, 32, 10, 1);
 
-    // four columns x three rows of pods: [sub][sub][ MAIN ][sub][sub]
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
-      const x0 = 24 + c * 144, top = 64 + r * 72, zDesk = 100 + top + 16;
-      solid(x0, top - 9, 96, 25); // chairs + desks
-      const pod = { id: null, x0, top, ay: top - 12, subs: [] };
-      pod.main = { x: x0 + 48, y: top + 4, ay: top - 12, key: `pod${r}${c}`, seat: true };
-      tile(T.chair, x0 + 40, top - 9, 100 + top);
-      tile(T.desk[0], x0 + 32, top, zDesk); tile(T.desk[1], x0 + 48, top, zDesk);
-      pod.mon = el("mon", x0 + 51, top - 4, 12, 9, zDesk + 1);
-      pod.plate = el("plate", x0 + 33, top + 10, 30, 5, zDesk + 2);
-      for (const dx of [0, 16, 64, 80]) {
-        tile(T.chair, x0 + dx, top - 9, 100 + top);
-        tile(T.subDesk, x0 + dx, top, zDesk);
-        const lap = el("lap", x0 + dx + 3, top + 2, 10, 4, zDesk + 1);
-        pod.subs.push({ x: x0 + dx + 8, y: top + 4, ay: top - 12, key: `pod${r}${c}s${dx}`, seat: true, lap, by: null });
+    // up to 12 team tables: the lead heads a round table on a rug in the team colour, two subagents flank
+    // the lead behind the table, two more sit at its ends. Only tables with a team are shown, spaced evenly
+    // across the office (see layout), so a few teams don't huddle in one corner.
+    for (let i = 0; i < 12; i++) {
+      const pod = { id: null, key: `pod${i}`, subs: [], els: [] };
+      const mk = d => (pod.els.push(d), d.classList.add("pz", "off"), d);
+      pod.rug = mk(el("rug", 0, 0, 108, 50));
+      pod.boss = mk(el("boss", 0, 0, 20, 14));
+      pod.table = mk(el("rtable", 0, 0, 60, 24));
+      pod.mon = mk(el("mon", 0, 0, 12, 9));
+      pod.sign = mk(el("sign", 0, 0, 88, 8));
+      for (const d of [pod.rug, pod.table, pod.sign]) d.addEventListener("click", () => pod.id && open(pod.id));
+      pod.main = { key: `${pod.key}m`, seat: true, pod };
+      for (const [dx, back] of [[-22, 1], [22, 1], [-42, 0], [42, 0]]) {
+        const chair = mk(tile(T.chair, 0, 0)), lap = mk(el("lap", 0, 0, back ? 10 : 8, 4));
+        pod.subs.push({ dx, back, chair, lap, sit: !back, key: `${pod.key}s${dx}`, seat: true, pod, by: null });
       }
       pods.push(pod);
     }
@@ -92,6 +93,7 @@ window.Room = (() => {
     block(23, 8, 2, 2, L + 116, 208, 100 + 240);     // piano
     for (const [x, y] of [[L + 148, 44], [L + 148, 160], [L + 148, 252]]) { tile(y === 160 ? T.plantA : T.plantB, x, y, 100 + y + 16); solid(x, y, 16, 16); }
     solid(L + 40, 40, 48, 16); solid(L + 40, 94, 80, 32); solid(L + 46, 176, 68, 16); solid(L + 116, 208, 32, 32);
+    base = blocked.slice(); // fixed furniture; layout() adds the tables in use on top
     const S = (x, y, o = {}) => spots.push({ x: L + x, y, ay: o.ay ?? y, sit: o.sit, z: o.z, key: `l${spots.length}`, by: null });
     for (const x of [48, 64, 96, 112]) S(x, 116, { sit: 1, ay: 140, z: 100 + 130 });
     S(54, 192, { sit: 1, ay: 214, z: 100 + 195 }); S(106, 192, { sit: 1, ay: 214, z: 100 + 195 });
@@ -110,12 +112,12 @@ window.Room = (() => {
   }
   function create(id, seed, sub, parentId) {
     const e = document.createElement("div");
-    e.className = "ch" + (sub ? " isub" : "");
+    e.className = "ch" + (sub ? " isub" : " lead");
     e.style.setProperty("--shirt", sub ? SUB_SHIRT : SHIRTS[djb(seed) % SHIRTS.length]);
     e.innerHTML = '<div class="bd"><div class="sc"><i class="sh"></i><i class="lg l1"></i><i class="lg l2"></i>' +
       '<i class="tor"></i><i class="ar a1"></i><i class="ar a2"></i></div></div><div class="bub"></div><div class="tag"></div><div class="nm"></div>';
     e.querySelector(".sc").appendChild(head(seed));
-    e.querySelector(".tag").textContent = petName(seed);
+    e.querySelector(".tag").textContent = (sub ? "" : "★ ") + petName(seed);
     e.addEventListener("click", () => open(parentId || id));
     world.appendChild(e);
     const c = { id, seed, e, sub, parentId, x: DOOR.x, y: DOOR.y, goal: null, at: null, q: [] };
@@ -223,7 +225,10 @@ window.Room = (() => {
     }, c.goal?.sit ? rnd(6000, 12000) : rnd(1500, 4500));
   }
   function free(c) {
-    if (c.pod && !c.sub) { c.pod.id = null; c.pod.plate.textContent = ""; c.pod.mon.classList.remove("on"); }
+    if (c.pod && !c.sub) {
+      c.pod.id = null; c.pod.sign.textContent = c.pod.sign.title = ""; c.pod.mon.classList.remove("on");
+      c.pod.rug.classList.remove("wait", "idle");
+    }
     if (c.seat) { c.seat.by = null; c.seat.lap?.classList.remove("on"); }
     c.pod = c.seat = null;
   }
@@ -271,31 +276,109 @@ window.Room = (() => {
     c.e.classList.toggle("wait", !!(seated && a.status === "waiting"));
     c.typing = !!(seated && working);
     if (c.sub) c.seat?.lap?.classList.toggle("on", !!seated);
-    else if (c.pod && c.pod.id === c.id) c.pod.mon.classList.toggle("on", !!(seated && working));
+    else if (c.pod && c.pod.id === c.id) {
+      c.pod.mon.classList.toggle("on", !!(seated && working));
+      // the rug tells the team's state at a glance: pulsing orange = needs approval, dim = idle
+      c.pod.rug.classList.toggle("wait", a.status === "waiting");
+      c.pod.rug.classList.toggle("idle", a.status === "idle");
+    }
     if (c.mode === "leave") return;
     if (a.status === "waiting") bubble(c, "✋ Cần duyệt", "warn");
     else if (c.mode === "lounge") bubble(c, c.sip ? "☕" : "", "soft");
-    // subagents sit five to a pod, so they get an icon only; the full text is in the modal
-    // a seated subagent's name tag is hidden by its desk, so its nickname rides in the bubble
+    // subagents sit close together around the table, so they get an icon only; the full text is in the modal
+    // a subagent's name tag is often hidden by the table, so its nickname rides in the bubble
     else if (c.sub) bubble(c, `${petName(c.seed).split(" ").pop()} ${c.at ? icon(c.data?.act) : "👋"}`, "subb");
     else bubble(c, a.subs?.length && /^Chờ/.test(a.act) ? `⏳ chờ ${a.subs.length} subagent` : short(a.act));
   }
 
+  // ---- team tables: evenly spaced, only the ones in use --------------------
+  // office floor (the carpet) and one table's footprint: rug width x (lead's head .. sign) height
+  const OX = 14, OW = L - OX, OY = 46, OH = 216, TW = 108, TH = 62;
+  const COLS = [1, 1, 2, 3, 2, 3, 3, 4, 4, 3, 4, 4, 4]; // columns for n tables: 4 -> 2x2, 5-6 -> 3x2, 9 -> 3x3
+  function placePod(p, cx, top, snap) {
+    const at = (d, x, y, z) => { d.style.left = x + "px"; d.style.top = y + "px"; d.style.zIndex = z; };
+    const zT = 100 + top + 10;
+    if (snap) for (const d of p.els) d.style.transition = "none"; // a table that appears fades in place, never slides
+    at(p.rug, cx - 54, top - 20, 2);
+    at(p.boss, cx - 10, top - 12, 100 + top + 2);
+    at(p.table, cx - 30, top - 2, zT);
+    at(p.mon, cx + 5, top - 3, zT + 1);
+    at(p.sign, cx - 44, top + 24, zT + 2);
+    Object.assign(p.main, { x: cx, y: top + 4, ay: top - 12 });
+    for (const s of p.subs) {
+      const x = cx + s.dx, y = s.back ? top + 3 : top + 13;
+      at(s.chair, x - 8, s.back ? top - 9 : top - 1, s.back ? 100 + top : 100 + top + 8);
+      at(s.lap, s.back ? x - 5 : s.dx < 0 ? cx - 29 : cx + 21, s.back ? top + 1 : top + 8, zT + 1);
+      Object.assign(s, { x, y, ay: s.back ? top - 12 : y });
+    }
+    Object.assign(p, { cx, top, x0: cx - 48, ay: top - 12, rect: [cx - 32, top - 9, 64, 31] }); // rect: table + chairs behind it
+    if (snap) { void p.rug.offsetWidth; for (const d of p.els) d.style.transition = ""; }
+  }
+  // a character whose seat just moved walks over to the seat's new place
+  function retarget(c, from) {
+    clearTimeout(c.t); clearTimeout(c.wander);
+    c.at = null;
+    c.e.classList.remove("sit", "type", "wait");
+    c.q = route(from, c.goal);
+    step(c);
+  }
+  // equal gaps between tables and to the walls; a short last row is centred on the same spacing
+  function layout() {
+    const act = pods.filter(p => p.id).sort((a, b) => a.since - b.since);
+    const key = act.map(p => p.key).join();
+    if (key === shown) return;
+    shown = key;
+    const n = act.length, cols = COLS[n] || 4, rows = Math.ceil(n / cols) || 1;
+    const gx = (OW - cols * TW) / (cols + 1), gy = (OH - rows * TH) / (rows + 1);
+    const moves = [];
+    act.forEach((p, i) => {
+      const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, n - r * cols);
+      const cx = Math.round(OX + gx + TW / 2 + (c + (cols - inRow) / 2) * (TW + gx));
+      const top = Math.round(OY + gy + 28 + r * (TH + gy));
+      if (p.cx !== cx || p.top !== top) moves.push([p, cx, top]);
+    });
+    // remember where everyone heading for a moving table is, before its seats move
+    const from = new Map();
+    for (const c of chars.values()) {
+      if (!c.goal?.seat || !moves.some(([p]) => p === c.goal.pod)) continue;
+      from.set(c, c.at ? { x: c.goal.x, y: c.goal.y, ay: c.goal.ay } : (current(c), { x: c.x, y: c.y }));
+    }
+    for (const [p, cx, top] of moves) placePod(p, cx, top, p.rug.classList.contains("off"));
+    for (const p of pods) for (const d of p.els) d.classList.toggle("off", !p.id);
+    blocked.set(base);
+    for (const p of act) solid(...p.rect);
+    for (const [c, f] of from) retarget(c, f);
+  }
+
+  // label the team's table with its project and tokens spent (branch in the tooltip),
+  // and paint its rug and sign in the lead's shirt colour
+  function setSign(pod, a, color) {
+    const sign = pod.sign, tok = fmtTok(a.tok);
+    const text = [a.name, a.branch, tok && `${tok} token`].filter(Boolean).join(" · ");
+    if (sign.title === text) return;
+    sign.title = text;
+    const span = (tag, t) => Object.assign(document.createElement(tag), { textContent: t });
+    sign.replaceChildren(span("span", a.name), ...(tok ? [span("i", tok)] : []));
+    for (const e of [sign, pod.rug]) e.style.setProperty("--shirt", color);
+  }
+
   function sync(list) {
-    const seen = new Set();
-    for (const a of list) {
-      if (a.status === "offline") continue;
+    const seen = new Set(), live = list.filter(a => a.status !== "offline");
+    // claim tables first, so the layout settles (and blocks the walk grid) before anyone routes
+    for (const a of live) {
+      const c = chars.get(a.id) || create(a.id, a.id || a.name, false);
+      if (c.pod) continue;
+      c.pod = pods.find(p => p.id === a.id) || pods.find(p => !p.id);
+      if (c.pod) { c.pod.id = a.id; c.pod.since = ++claims; } // new tables join the end of the layout
+    }
+    layout();
+    for (const a of live) {
       seen.add(a.id);
-      let c = chars.get(a.id);
-      if (!c) c = create(a.id, a.id || a.name, false);
+      const c = chars.get(a.id);
       if (c.mode === "leave") { clearTimeout(c.byeT); c.mode = null; } // came back before reaching the door
       c.data = a;
       c.e.querySelector(".nm").textContent = `${petName(a.id || a.name)} · ${a.name}`;
-      if (!c.pod) {
-        c.pod = pods.find(p => p.id === a.id) || pods.find(p => !p.id);
-        if (c.pod) c.pod.id = a.id;
-      }
-      if (c.pod) c.pod.plate.textContent = petName(a.id || a.name);
+      if (c.pod) setSign(c.pod, a, c.e.style.getPropertyValue("--shirt"));
       const atDesk = a.status === "working" || a.status === "waiting";
       if (atDesk && c.pod) { c.mode = "desk"; go(c, c.pod.main, null, first); }
       else if (c.mode !== "lounge" || !c.goal) { c.mode = "lounge"; go(c, freeSpot(c.id), () => wander(c), first); }
@@ -315,18 +398,19 @@ window.Room = (() => {
         }
         s.mode = "desk";
         const standX = (c.pod ? c.pod.x0 + 8 : 340) + (djb(id) % 6) * 16;
-        go(s, s.seat || { x: standX, y: c.pod ? c.pod.ay : 230, ay: c.pod ? c.pod.ay : 230, key: `stand-${id}` }, null, first);
+        go(s, s.seat || { x: standX, y: c.pod ? c.pod.ay : 230, ay: c.pod ? c.pod.ay : 230, key: `stand-${id}-${standX}` }, null, first);
         look(s);
       }
     }
     for (const c of chars.values()) if (!seen.has(c.id)) c.sub && seen.has(c.parentId) ? rest(c) : leave(c);
+    layout(); // tables of teams that just left close up
     first = false;
   }
 
   // ambient life: code glyphs over busy desks, coffee sips in the lounge, the wall clock
   function ambient() {
     for (const c of chars.values()) {
-      if (c.typing && Math.random() < 0.45) {
+      if (c.typing && Math.random() < (c.sub ? 0.15 : 0.45)) {
         const f = el("fx", c.x - 6 + rnd(0, 10), c.y - 30, null, null, 900);
         f.textContent = ["</>", "{ }", "01", "#", "=>", "✓"][Math.floor(rnd(0, 6))];
         if (c.sub) f.classList.add("fxs");
@@ -344,7 +428,7 @@ window.Room = (() => {
   }
 
   function init(container, opts) {
-    face = opts.face; open = opts.open; petName = opts.name;
+    face = opts.face; open = opts.open; petName = opts.name; fmtTok = opts.tok;
     scene = container;
     world = el("world", 0, 0, W, H, null, scene);
     build();
