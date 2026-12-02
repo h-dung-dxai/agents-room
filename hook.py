@@ -3,7 +3,11 @@
 
 Claude Code pipes the hook event as JSON on stdin. One state file per session,
 so parallel sessions never write the same file.
+
+`hook.py statusline` is the statusLine command instead: it records the account's usage limits
+(5-hour / 7-day) and the session's context use in state/usage/<session_id>.json, and prints a short status line.
 """
+import glob
 import json
 import os
 import re
@@ -18,6 +22,61 @@ STATE_DIR = os.environ.get("AGENT_ROOM_STATE") or os.path.join(
 
 LOG_MAX = 50
 SUBAGENT_TOOLS = {"Agent", "Task"}
+USAGE = (("in", "input_tokens"), ("out", "output_tokens"), ("cw", "cache_creation_input_tokens"), ("cr", "cache_read_input_tokens"))
+
+
+def scan(path, st):
+    """Add the token usage logged since the last scan of one transcript. st = {"off", "last", "tok"}."""
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return st
+    if size < st.get("off", 0):  # transcript rewritten: count it again from the start
+        st = {}
+    off, last = st.get("off", 0), st.get("last")
+    tok = dict(st.get("tok") or {k: 0 for k, _ in USAGE})
+    if size == off:
+        return st
+    with open(path, "rb") as f:
+        f.seek(off)
+        data = f.read(size - off)
+    end = data.rfind(b"\n") + 1  # whole lines only; a line still being written is read next time
+    for line in data[:end].splitlines():
+        if b'"usage"' not in line:
+            continue
+        try:
+            m = json.loads(line).get("message")
+        except ValueError:
+            continue
+        if not isinstance(m, dict) or not isinstance(m.get("usage"), dict):
+            continue
+        # one API response is logged as several consecutive lines that repeat the same usage
+        if m.get("id") == last:
+            continue
+        last = m.get("id")
+        for k, src in USAGE:
+            tok[k] += m["usage"].get(src) or 0
+    return {"off": off + end, "last": last, "tok": tok}
+
+
+def tokens(state, transcript):
+    """Total tokens of the session and of each subagent, read incrementally from the transcripts."""
+    base = os.path.dirname(transcript)
+    if os.path.basename(base) == "subagents":  # <project>/<session>/subagents/agent-<id>.jsonl
+        base = os.path.dirname(os.path.dirname(base))
+    sid = state["id"]
+    files = {"": os.path.join(base, sid + ".jsonl")}
+    for p in glob.glob(os.path.join(base, sid, "subagents", "agent-*.jsonl")):
+        files[os.path.basename(p)[len("agent-"):-len(".jsonl")]] = p
+    scans = state.get("scan") or {}
+    for key, p in files.items():
+        scans[key] = scan(p, scans.get(key) or {})
+    state["scan"] = scans
+    total = lambda keys: {k: sum((scans.get(x) or {}).get("tok", {}).get(k, 0) for x in keys) for k, _ in USAGE}
+    state["tok"] = total(scans)
+    for sub in state.get("subs", []):
+        if sub.get("id") and sub["id"] in scans:  # "" is the main transcript
+            sub["tok"] = total([sub["id"]])
 
 
 def describe(ev, limit=160):
@@ -164,15 +223,50 @@ def main():
         state["branch"] = branch_of(state.get("cwd", ""))
     # shortcut: read-modify-write without a lock; two hooks of one session at the same instant can lose an update
     state = apply(state, ev, time.time())
-    tmp = path + ".tmp"
+    if ev.get("transcript_path"):
+        try:
+            tokens(state, ev["transcript_path"])
+        except Exception:  # token counts are a nice-to-have; never lose the status update over them
+            pass
+    write(path, state)
+
+
+def write(path, data):
+    # own temp file per process: hooks of one session run in parallel (parallel tool calls), and a shared
+    # temp name let one process move another's half-written file into place, corrupting the state
+    tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
-        json.dump(state, f, ensure_ascii=False)
+        json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)
+
+
+def statusline():
+    """statusLine command: keep the usage limits for the room page and print a one-line summary."""
+    try:
+        ev = json.load(sys.stdin)
+    except ValueError:
+        return
+    limits = ev.get("rate_limits") or {}
+    ctx = (ev.get("context_window") or {}).get("used_percentage")
+    sid = re.sub(r"[^A-Za-z0-9_-]", "", str(ev.get("session_id", "")))
+    if sid:
+        os.makedirs(os.path.join(STATE_DIR, "usage"), exist_ok=True)
+        write(os.path.join(STATE_DIR, "usage", f"{sid}.json"),
+              {"at": time.time(), "limits": limits, "ctx": ctx, "model": (ev.get("model") or {}).get("display_name")})
+    parts = []
+    for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
+        w = limits.get(key)
+        if w and w.get("used_percentage") is not None:
+            reset = time.strftime("%H:%M" if key == "five_hour" else "%a %H:%M", time.localtime(w.get("resets_at") or 0))
+            parts.append(f"{label} {w['used_percentage']:.0f}% (reset {reset})")
+    if ctx is not None:
+        parts.append(f"ctx {ctx:.0f}%")
+    print(" · ".join(parts))
 
 
 if __name__ == "__main__":
     try:
-        main()
+        statusline() if sys.argv[1:] == ["statusline"] else main()
     except Exception:  # a broken monitor must never block Claude Code
         pass
     sys.exit(0)
